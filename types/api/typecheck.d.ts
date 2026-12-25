@@ -1,18 +1,18 @@
 /**
- * The unstable module, or the refusal naming what moved.
+ * The compiler's API, or the refusal naming what moved.
  *
  * Exported for its test, which is the only way to falsify a failure that needs
  * a TypeScript that does not exist yet.
  *
  * @param {{ API?: object, DiagnosticCategory?: object,
- *   NodeBuilderFlags?: Record<string, number> }|null} unstable what importing
- *   `typescript/unstable/sync` gave
+ *   NodeBuilderFlags?: Record<string, number> }|null} api what importing the
+ *   sync API gave
  * @param {string} version the TypeScript that gave it
  * @returns {{ API: any, DiagnosticCategory: any, NodeBuilderFlags: Record<string, number> }}
  *   the module, once its shape holds
  * @throws when the subpath or a name this file drives is gone
  */
-export declare function refuseMovedAPI(unstable: {
+export declare function refuseMovedAPI(api: {
     API?: object;
     DiagnosticCategory?: object;
     NodeBuilderFlags?: Record<string, number>;

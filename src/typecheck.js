@@ -32,8 +32,8 @@ import { MARKDOWN_EXT, sourceOf as htmlFrom } from './markdown.js';
 import { elementDirs, inElementDirs } from './elements.js';
 
 // The version is checked before the API is imported, because the import is what
-// fails on the wrong version: `typescript/unstable/sync` is a 7.x export, and a
-// resolution error names a package path rather than the fix.
+// fails on the wrong version: 5.x has no sync API to import, and a resolution
+// error names a package path rather than the fix.
 if (!/^7\./.test(tsVersion)) {
   throw new Error(
     `[transclude] transclude-check drives TypeScript 7 and this project has ${tsVersion}. ` +
@@ -41,32 +41,31 @@ if (!/^7\./.test(tsVersion)) {
   );
 }
 
-// The 7.x API: a Go compiler as a child process, spoken to synchronously. It
-// is exported under `unstable`, which is the API's own warning, so the import
-// and the shape are both checked rather than trusted. A 7.x minor may move the
-// subpath, which fails loudly with the wrong name, or rename a flag, which
-// does not fail at all: an undefined bit ORs into TYPE_FORMAT as nothing and
-// types print wrong without a word. Either way the refusal names what moved
-// and the version that held still.
-const TESTED = '7.0.2';
+// The 7.x API: a Go compiler as a child process, spoken to synchronously. A
+// 7.x minor has moved it once already, so the import and the shape are both
+// checked rather than trusted. A moved subpath fails loudly with the wrong
+// name. A renamed flag does not fail at all: an undefined bit ORs into
+// TYPE_FORMAT as nothing and types print wrong without a word. Either way the
+// refusal names what moved and the version that held still.
+const TESTED = '7.1.2';
 
 /**
- * The unstable module, or the refusal naming what moved.
+ * The compiler's API, or the refusal naming what moved.
  *
  * Exported for its test, which is the only way to falsify a failure that needs
  * a TypeScript that does not exist yet.
  *
  * @param {{ API?: object, DiagnosticCategory?: object,
- *   NodeBuilderFlags?: Record<string, number> }|null} unstable what importing
- *   `typescript/unstable/sync` gave
+ *   NodeBuilderFlags?: Record<string, number> }|null} api what importing the
+ *   sync API gave
  * @param {string} version the TypeScript that gave it
  * @returns {{ API: any, DiagnosticCategory: any, NodeBuilderFlags: Record<string, number> }}
  *   the module, once its shape holds
  * @throws when the subpath or a name this file drives is gone
  */
-export function refuseMovedAPI(unstable, version) {
+export function refuseMovedAPI(api, version) {
   const missing = ['API', 'DiagnosticCategory', 'NodeBuilderFlags'].filter(
-    (name) => !unstable?.[name],
+    (name) => !api?.[name],
   );
   for (const flag of [
     'NoTruncation',
@@ -75,14 +74,14 @@ export function refuseMovedAPI(unstable, version) {
     'UseSingleQuotesForStringLiteralType',
   ]) {
     // Only once the enum itself is there: a missing enum already says enough.
-    if (unstable?.NodeBuilderFlags && typeof unstable.NodeBuilderFlags[flag] !== 'number') {
+    if (api?.NodeBuilderFlags && typeof api.NodeBuilderFlags[flag] !== 'number') {
       missing.push(`NodeBuilderFlags.${flag}`);
     }
   }
 
   if (missing.length) {
     throw new Error(
-      `[transclude] TypeScript ${version} moved the unstable API this checker drives: ` +
+      `[transclude] TypeScript ${version} moved the API this checker drives: ` +
         `${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} gone. ` +
         `Pin the version that held still: npm install -D typescript@${TESTED}`,
     );
@@ -90,14 +89,72 @@ export function refuseMovedAPI(unstable, version) {
   // On one line on purpose. A block comment holding a newline between `return`
   // and its operand is a line terminator to the parser, and ASI turns the whole
   // thing into `return;`. Measured: the checker came back undefined.
-  const held = /** @type {{ API: any, DiagnosticCategory: any, NodeBuilderFlags: Record<string, number> }} */ (unstable);
+  const held = /** @type {{ API: any, DiagnosticCategory: any, NodeBuilderFlags: Record<string, number> }} */ (api);
   return held;
 }
 
-const { API, DiagnosticCategory, NodeBuilderFlags } = refuseMovedAPI(
-  await import('typescript/unstable/sync').catch(() => null),
-  tsVersion,
-);
+// 7.1 dropped `unstable` from the path and left nothing at the old one, so each
+// version answers to exactly one of these.
+const stable = await import('typescript/sync').catch(() => null);
+// @ts-ignore The TypeScript checking this file is 7.1, which has no such path.
+const unstable = await import('typescript/unstable/sync').catch(() => null);
+const syncAPI = stable ?? unstable;
+
+const { API, DiagnosticCategory, NodeBuilderFlags } = refuseMovedAPI(syncAPI, tsVersion);
+
+// What a filesystem callback answers to mean "not mine, ask the disk". 7.1 has a
+// value for it and reads `undefined` as "no such file". 7.0 has no such value
+// and reads `undefined` as this, which is what the name holds there.
+const callbacks = await import('typescript/fs').catch(() => null);
+const ASK_DISK = callbacks?.serverFS.useOS;
+
+/**
+ * A filesystem that answers from memory first and from the disk after.
+ *
+ * Every callback is named because 7.1 refuses a filesystem that leaves one out.
+ *
+ * @param {(name: string) => string|undefined} contentOf the file's text, or
+ *   undefined for a file that is not in memory
+ */
+const overDisk = (contentOf) => ({
+  fileExists: (name) => (contentOf(name) === undefined ? ASK_DISK : true),
+  readFile: (name) => contentOf(name) ?? ASK_DISK,
+  directoryExists: ASK_DISK,
+  getAccessibleEntries: ASK_DISK,
+  realpath: ASK_DISK,
+  stat: ASK_DISK,
+  writeFile: ASK_DISK,
+  removeFile: ASK_DISK,
+});
+
+/**
+ * The first snapshot of a project.
+ *
+ * This and the two below are the calls 7.1 renamed, one function each, so the
+ * checker reads the same on both. They go when the peer range drops 7.0.
+ */
+const openSnapshot = (api, configPath) => {
+  if (api.createSnapshot) return api.createSnapshot({ openProjects: [configPath] });
+  return api.updateSnapshot({ openProjects: [configPath] });
+};
+
+/**
+ * The snapshot after `snapshot`, with only the named files read again.
+ *
+ * 7.1 notes the change and leaves the old program standing unless it is told to
+ * `ensurePrograms`. Without that an edited file goes on answering with its old
+ * types, and a new file is not found.
+ */
+const nextSnapshot = (api, snapshot, configPath, files) => {
+  if (snapshot.update) return snapshot.update({ fileNotifications: files, ensurePrograms: true });
+  return api.updateSnapshot({ openProjects: [configPath], fileChanges: files });
+};
+
+/** The project a config file names. 7.1's own `getProject` takes an id. */
+const projectIn = (snapshot, configPath) => {
+  if (snapshot.getConfiguredProject) return snapshot.getConfiguredProject(configPath);
+  return snapshot.getProject(configPath);
+};
 
 /**
  * Annotations are optional, so `noImplicitAny` is off: an unannotated parameter
@@ -217,19 +274,15 @@ export function createChecker({
   // changes, because its `files` list is the shim list.
   const configPath = path.join(root, '.transclude-check.tsconfig.json');
 
-  // The compiler, a child process. It sees the real filesystem except where a
-  // callback answers first: the config and the shims come from these maps, and
-  // `undefined` means "ask the disk", which is how the app's own imports and
-  // the libs resolve without this file listing them.
+  // The compiler, a child process. The config and the shims come from memory.
+  // Everything else is on disk, which is how the app's own imports and the libs
+  // resolve without this file listing them.
   const api = new API({
     cwd: root,
-    fs: {
-      fileExists: (name) => (name === configPath || shims.has(name) ? true : undefined),
-      readFile: (name) => {
-        if (name === configPath) return configJson(Boolean(typecheckStrict), [...shims.keys()]);
-        return shims.get(name)?.code;
-      },
-    },
+    fs: overDisk((name) => {
+      if (name === configPath) return configJson(Boolean(typecheckStrict), [...shims.keys()]);
+      return shims.get(name)?.code;
+    }),
   });
 
   // One snapshot at a time, rebuilt lazily. `install` records what changed and
@@ -241,22 +294,26 @@ export function createChecker({
   const current = () => {
     if (snapshot && !dirty.changed.size && !dirty.created.size) return snapshot;
 
-    const fileChanges = snapshot
-      ? { changed: [...dirty.changed, configPath], created: [...dirty.created] }
-      : undefined;
-    snapshot?.dispose();
     // The open is ref-counted and persists across snapshots, so the project is
-    // named once and invalidated after.
-    snapshot = api.updateSnapshot({ openProjects: [configPath], fileChanges });
+    // named once and invalidated after. The old snapshot goes last, because 7.1
+    // builds the new one from it.
+    const previous = snapshot;
+    snapshot = previous
+      ? nextSnapshot(api, previous, configPath, {
+          changed: [...dirty.changed, configPath],
+          created: [...dirty.created],
+        })
+      : openSnapshot(api, configPath);
+    previous?.dispose();
     dirty.changed.clear();
     dirty.created.clear();
 
-    const project = snapshot.getProject(configPath);
+    const project = projectIn(snapshot, configPath);
     if (!project) throw new Error('[transclude] the compiler did not open the shim project');
     return snapshot;
   };
 
-  const projectOf = () => current().getProject(configPath);
+  const projectOf = () => projectIn(current(), configPath);
   const programOf = () => projectOf().program;
   const checkerOf = () => projectOf().checker;
 
@@ -726,29 +783,23 @@ export function createChecker({
 export function checkAlone(file) {
   const dir = path.dirname(file);
   const configPath = path.join(dir, '.transclude-alone.tsconfig.json');
+  const config = JSON.stringify({
+    compilerOptions: {
+      noEmit: true,
+      skipLibCheck: false,
+      types: [],
+      target: 'esnext',
+      lib: ['esnext', 'dom'],
+    },
+    files: [path.basename(file)],
+  });
   const api = new API({
     cwd: dir,
-    fs: {
-      fileExists: (name) => (name === configPath ? true : undefined),
-      readFile: (name) =>
-        name === configPath
-          ? JSON.stringify({
-              compilerOptions: {
-                noEmit: true,
-                skipLibCheck: false,
-                types: [],
-                target: 'esnext',
-                lib: ['esnext', 'dom'],
-              },
-              files: [path.basename(file)],
-            })
-          : undefined,
-    },
+    fs: overDisk((name) => (name === configPath ? config : undefined)),
   });
 
   try {
-    const snapshot = api.updateSnapshot({ openProjects: [configPath] });
-    const program = snapshot.getProject(configPath).program;
+    const program = projectIn(openSnapshot(api, configPath), configPath).program;
     return [...program.getSyntacticDiagnostics(), ...program.getSemanticDiagnostics()].map(
       (diagnostic) => ({ offset: diagnostic.pos, message: flatten(diagnostic) }),
     );

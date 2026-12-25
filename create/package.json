@@ -1,6 +1,6 @@
 {
   "name": "@transclude/create",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "description": "Starts a transclude project. `npm create @transclude my-app`.",
   "keywords": [
     "transclude",

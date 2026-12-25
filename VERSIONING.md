@@ -129,10 +129,12 @@ knows each is a choice:
   `configResolved`, the module graph and `ssrLoadModule`, which are the
   surfaces Vite has moved at majors before. The peer says `^8`; a Vite 9 needs
   a real pass, not a version bump.
-- **TypeScript is pinned on purpose.** `transclude-check` drives an unstable
-  compiler API, and `refuseMovedAPI` in `src/typecheck.js` refuses a TypeScript
-  whose API moved, naming what moved and the version that held still. A
-  TypeScript release breaking the check loudly is the designed failure.
+- **TypeScript minors.** `transclude-check` drives TypeScript's sync API, which
+  7.1 moved. The peer says `^7.0`, and CI runs the checker on 7.0.2, on the
+  version in the lockfile and on `typescript@next`. `refuseMovedAPI` in
+  `src/typecheck.js` refuses a TypeScript whose API moved, naming what moved and
+  the version that held still. A TypeScript release breaking the check loudly is
+  the designed failure.
 - **The browser floor is documented, not managed.** A light element's styles
   need `@scope`, and the docs' browsers page carries the dates and the
   fallback. A new platform feature is the one thing that reopens design work,

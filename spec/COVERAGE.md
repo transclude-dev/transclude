@@ -1031,6 +1031,7 @@ None. Every behavioral gotcha has a case.
 | Empty type shapes must be `{}`, not `Record<string, never>`. | The type checker or the generated types |
 | The shim is `.js` on purpose. | How `src/` is written |
 | `transclude-check` drives TypeScript 7, and refuses anything else by name. | The type checker or the generated types |
+| TypeScript 7.1 moved the API, and a 7.0 range had already accepted it. | The type checker or the generated types |
 | A shim diagnostic that does not map is dropped. | The type checker or the generated types |
 | A type name JSDoc cannot resolve is `any`, not an error. | The type checker or the generated types |
 | TypeScript ignores `@satisfies` on a function declaration. | The type checker or the generated types |
@@ -1092,6 +1093,7 @@ None. Every behavioral gotcha has a case.
 | The config table was pinned by its defaults and not by its types. | The type checker or the generated types |
 | The type printer is a dependency, and now there is a canary for it. | The type checker or the generated types |
 | A guard that exits first hides everything behind it. | The type checker or the generated types |
+| The canary for the next TypeScript ran on the pinned one. | Release, CI or packaging |
 | The first thing `typescript-next` reported was not about TypeScript. | Release, CI or packaging |
 | `npm test` reports `src/runtime/index.js` at 43%, and the number is an artifact. | The repository's own tests |
 | Sixty-one passing checks were the whole of what anybody knew. | A browser: phase 5 |

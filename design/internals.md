@@ -106,9 +106,9 @@ against.
   ignored in `.ts`. Do not "clean it up" into TypeScript.
 - **`transclude-check` drives TypeScript 7, and refuses anything else by
   name.** The 7 package exports two names from its main entry; the compiler is
-  a Go child process behind `typescript/unstable/sync`, and `typecheck.js` is
-  the one file in `src/` that imports it, so a move in a 7.x minor is one file
-  to follow. The import and its shape are both checked by `refuseMovedAPI`,
+  a Go child process behind `typescript/sync`, and `typecheck.js` is the one
+  file in `src/` that imports it, so a move in a 7.x minor is one file to
+  follow. The import and its shape are both checked by `refuseMovedAPI`,
   because a renamed flag is the quiet break: an undefined bit ORs into
   `TYPE_FORMAT` as nothing and types print wrong without a word. The refusal
   names what moved and the pinned version that held still. Four differences crossed the port. A diagnostic's chained reasons
@@ -121,6 +121,20 @@ against.
   checks endpoint earned an annotation 5.9 never asked for. The compiler being
   a child process is why `createChecker` has `dispose` and `bin/check.js`
   calls it: without that, the exit waits on an orphan.
+- **TypeScript 7.1 moved the API, and a 7.0 range had already accepted it.**
+  `typescript/unstable/sync` became `typescript/sync` with nothing left at the
+  old path. The peer and the starter templates said `^7.0`, so a new project
+  installed 7.1.2 and both `transclude-check` and `transclude-dev` threw on
+  startup. `typecheck.js` drives both versions, and four things differ. The
+  path is one. `updateSnapshot` became `createSnapshot` and then
+  `snapshot.update`. `getProject` takes an id, and `getConfiguredProject` takes
+  the config's path. And a filesystem callback that answers `undefined` meant
+  "ask the disk" on 7.0 and means "no such file" on 7.1, where asking the disk
+  is `serverFS.useOS`.
+  The quiet one is `ensurePrograms`. Without it 7.1 accepts a changed file and
+  leaves the old program standing, so an edited page goes on being checked as it
+  was before the edit. `an editor buffer is checked without touching disk` is
+  the test that sees it.
 - **A shim diagnostic that does not map is dropped.** An error landing in
   generated scaffolding disappears. A check that passes very quietly usually means
   the position did not map, not that the code is right. This happened for real.
@@ -521,8 +535,8 @@ against.
   `spec: elements/javascript-shipped`.
 
 - **The dev check is synchronous, and the yield between files is why that is
-  fine.** `checker.check` drives the Go compiler through
-  `typescript/unstable/sync`, so a pass blocks the loop. Measured on the
+  fine.** `checker.check` drives the Go compiler through `typescript/sync`, so
+  a pass blocks the loop. Measured on the
   showcase: 92ms to start the compiler, 100ms for a pass over 22 files, 29ms to
   rebuild, and 26ms for the slowest single file. The `await Promise.resolve()`
   in `typeReporter`'s loop is what keeps that slowest file from sitting in front
@@ -1165,9 +1179,9 @@ against.
   `baseApp` every value it names, which is the shape the context check two
   hundred lines up already had.
 - **The type printer is a dependency, and now there is a canary for it.**
-  `src/typecheck.js` drives `typescript/unstable/sync` and says in its own
-  comments what it cannot defend against: a flag that is renamed ORs into
-  TYPE_FORMAT as `undefined`, and types print differently with nothing failing.
+  `src/typecheck.js` drives `typescript/sync` and says in its own comments what
+  it cannot defend against: a flag that is renamed ORs into TYPE_FORMAT as
+  `undefined`, and types print differently with nothing failing.
   `refuseMovedAPI` catches a gone subpath or a missing enum, which is the loud
   half. `test/typecheck.test.js` now pins the exact strings the printer returns
   for a fixed element: an alias printed by name rather than expanded, and the
@@ -1188,6 +1202,14 @@ against.
   Read the failure as "the run stopped here", not as "this is the error". The
   first thing to do with a `checkAlone` refusal is fix the name and run it
   again, because what comes back the second time is the real list.
+- **The canary for the next TypeScript ran on the pinned one.** CI installed
+  `typescript@next` in the showcase, printed that version and ran the
+  showcase's check. The showcase links to this package, Node resolves a link to
+  where it points, and the checker loaded the root's 7.0.2. So the job passed
+  whatever TypeScript had shipped, and 7.1 reached new projects with nothing red
+  here. The job installs at the root now, and prints the version by
+  resolving it from `typecheck.js` rather than from the directory it installed
+  into.
 - **The first thing `typescript-next` reported was not about TypeScript.** It
   went red on `7.1.0-dev`, and the reading that suggests itself is that the
   printer moved: the checker drives `typescript/unstable/sync`, `refuseMovedAPI`

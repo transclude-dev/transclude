@@ -178,7 +178,7 @@ export interface UserCardProps { name: string; tags: string[] }
 
 test('TypeScript still prints a type the way this depends on it printing', () => {
   // The canary for the risk `src/typecheck.js` names in its own comments. It
-  // drives `typescript/unstable/sync`, and `refuseMovedAPI` catches the loud
+  // drives TypeScript's sync API, and `refuseMovedAPI` catches the loud
   // half of a move: a subpath that is gone, an enum that is not there. The quiet
   // half is a flag that is renamed, ORs into TYPE_FORMAT as `undefined`, and
   // prints types differently with nothing failing. Descriptions would go on
@@ -646,28 +646,29 @@ test('a loader that can answer with a Response still types its own template', ()
   assert.match(code, /Exclude<Awaited<ReturnType<typeof __default>>, Response>/);
 });
 
-test('the unstable API is checked by shape, and the refusal names what moved', async () => {
-  // The port stands on `typescript/unstable/sync`, whose name is its own
-  // warning. A moved subpath fails loudly with the wrong name; a renamed flag
+test('the compiler API is checked by shape, and the refusal names what moved', async () => {
+  // A 7.x minor has moved this API once: 7.1 took `unstable` out of the path.
+  // A moved subpath fails loudly with the wrong name; a renamed flag
   // does not fail at all, because an undefined bit ORs into the format flags
   // as nothing and types print wrong without a word. Both roads lead here.
   const { refuseMovedAPI } = await import('../src/typecheck.js');
-  const real = await import('typescript/unstable/sync');
+  // 7.0 is still in the peer range, and CI runs this file on it.
+  const real = await import('typescript/sync').catch(() => import('typescript/unstable/sync'));
 
   // The shape that holds today passes through untouched.
-  assert.equal(refuseMovedAPI(real, '7.0.2'), real);
+  assert.equal(refuseMovedAPI(real, '7.1.2'), real);
 
   // The subpath gone entirely: three names, and no flag noise behind them.
   assert.throws(
-    () => refuseMovedAPI(null, '7.1.0'),
-    /API, DiagnosticCategory, NodeBuilderFlags are gone.*typescript@7\.0\.2/s,
+    () => refuseMovedAPI(null, '7.2.0'),
+    /API, DiagnosticCategory, NodeBuilderFlags are gone.*typescript@7\.1\.2/s,
   );
 
   // One renamed flag, which is the quiet failure this exists for.
   const renamed = { ...real, NodeBuilderFlags: { ...real.NodeBuilderFlags, InTypeAlias: undefined } };
   assert.throws(
-    () => refuseMovedAPI(renamed, '7.1.0'),
-    /NodeBuilderFlags\.InTypeAlias is gone.*typescript@7\.0\.2/s,
+    () => refuseMovedAPI(renamed, '7.2.0'),
+    /NodeBuilderFlags\.InTypeAlias is gone.*typescript@7\.1\.2/s,
   );
 });
 

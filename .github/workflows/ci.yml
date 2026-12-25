@@ -311,22 +311,24 @@ jobs:
           npx --yes wrangler --version
           npm run spec:runtimes
 
-  # The TypeScript the checker drives is an API that says it is unstable.
+  # The peer range is `^7.0`, and the lockfile holds one version of it.
   #
-  # `src/typecheck.js` imports `typescript/unstable/sync` and is tested against
-  # exactly 7.0.2. `refuseMovedAPI` catches the loud half of a move: a subpath
-  # that is gone, an enum that is not there. The quiet half is a renamed flag,
-  # which ORs into TYPE_FORMAT as `undefined`, prints types wrong, and fails
-  # nowhere. This runs the real checker against whatever TypeScript ships next,
-  # so a move is found here rather than by somebody upgrading.
+  # `src/typecheck.js` drives TypeScript's sync API, which a 7.x minor has moved
+  # before. `7.0.2` is the oldest version the range accepts, so it has to pass.
+  # `next` is whatever TypeScript ships after this, so a move is found here
+  # rather than by somebody upgrading.
   #
-  # `continue-on-error`, because a prerelease of somebody else's compiler is not
-  # a reason to fail a pull request. It is a reason to know.
-  typescript-next:
+  # `next` may fail, because a prerelease of somebody else's compiler is not a
+  # reason to fail a pull request. It is a reason to know.
+  typescript:
     runs-on: ubuntu-latest
-    continue-on-error: true
+    continue-on-error: ${{ matrix.typescript == 'next' }}
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        typescript: ['7.0.2', next]
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -340,22 +342,31 @@ jobs:
       - run: npm ci
       - run: npm ci --prefix examples/showcase
 
-      # The showcase, because it is the app that uses every feature, so its
-      # pages are the widest thing the checker is ever pointed at.
-      - name: The next TypeScript
+      # At the root, because the showcase links to this package and Node resolves
+      # a link to where it points. The checker loads the root's TypeScript, and
+      # one installed in the showcase is never read.
+      - name: The other TypeScript
         # zizmor: ignore[adhoc-packages]
         #
         # Installing outside a lockfile is what this job is. A lockfile pins the
-        # version that already works, and the question here is what the next one
+        # version that already works, and the question here is what another one
         # does. Nothing is published from this job and it holds no identity, so
         # the reason the audit exists does not apply: the worst a bad prerelease
-        # can do is fail a job that is already allowed to fail.
+        # can do is fail this job.
+        run: npm install --no-save "typescript@$TYPESCRIPT"
+        env:
+          TYPESCRIPT: ${{ matrix.typescript }}
+
+      # Asked from the checker's own file, so this names the version it loads.
+      - name: Which TypeScript the checker loads
         run: |
-          npm install --prefix examples/showcase --no-save typescript@next
-          # `./`, or node reads the path as a package name and MODULE_NOT_FOUND
-          # ends the job before the check it exists to run.
-          node -p "'typescript ' + require('./examples/showcase/node_modules/typescript/package.json').version"
-          npm run check --prefix examples/showcase
+          node -p "const { createRequire } = require('node:module'); const checker = require('node:fs').realpathSync('examples/showcase/node_modules/@transclude/core/src/typecheck.js'); 'typescript ' + createRequire(checker)('typescript').version"
+
+      - run: node --test test/typecheck.test.js test/types.test.js
+
+      # The showcase, because it is the app that uses every feature, so its
+      # pages are the widest thing the checker is ever pointed at.
+      - run: npm run check --prefix examples/showcase
 
   deploy:
     needs: [test, spec, browser, node, runtimes]
